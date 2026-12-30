@@ -1,301 +1,216 @@
-import React, { useEffect, useRef, useState } from "react";
-import { MapContainer, TileLayer, Marker, Circle, Popup, useMapEvents } from "react-leaflet";
+import { useCallback, useEffect, useState } from "react";
+import { Circle, MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
-import axios from "axios";
-import { haversineDistance } from "../utils/geoutils.js";
+import iconUrl from "leaflet/dist/images/marker-icon.png";
+import iconRetinaUrl from "leaflet/dist/images/marker-icon-2x.png";
+import shadowUrl from "leaflet/dist/images/marker-shadow.png";
+import api from "../api.js";
+import useCamera from "../useCamera.js";
+import { distance } from "../utils/distance.js";
 import GeofenceForm from "./GeofenceForm.jsx";
 
-const API_BASE = "http://localhost:5000/api";
-
+// Leaflet cannot find its marker images once Vite has bundled them.
 delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png",
-  iconUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png",
-  shadowUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png",
-});
+L.Icon.Default.mergeOptions({ iconUrl, iconRetinaUrl, shadowUrl });
 
-function ClickHandler({ onMapClick }) {
-  useMapEvents({
-    click(e) {
-      onMapClick && onMapClick(e.latlng);
-    }
-  });
+const INDIA = [20, 78];
+
+function MapClicks({ onClick }) {
+  useMapEvents({ click: (e) => onClick(e.latlng) });
   return null;
 }
 
-export default function MapView({ user, token }) {
+/** Moves the map once, when there is something to show. */
+function CenterOnce({ target }) {
+  const map = useMap();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (target && !done) {
+      map.setView(target, 13);
+      setDone(true);
+    }
+  }, [map, target, done]);
+  return null;
+}
+
+export default function MapView({ user, onLogout }) {
   const [geofences, setGeofences] = useState([]);
-  const [position, setPosition] = useState(null);
-  const [selectedPosition, setSelectedPosition] = useState(null);
-  const [showForm, setShowForm] = useState(false);
   const [logs, setLogs] = useState([]);
-  const watchRef = useRef(null);
-  const mediaRef = useRef(null);
-  const [mapCenter, setMapCenter] = useState([20, 78]);
-  const [mapZoom, setMapZoom] = useState(5);
+  const [position, setPosition] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [showForm, setShowForm] = useState(false);
+  const { active: cameraOn, videoRef, start: startCamera, stop: stopCamera } = useCamera();
+
+  const handleError = useCallback(
+    (err) => {
+      if (err.response?.status === 401) onLogout();
+      else console.error(err);
+    },
+    [onLogout]
+  );
+
+  const loadGeofences = useCallback(
+    () => api.get("/geofences").then((res) => setGeofences(res.data)).catch(handleError),
+    [handleError]
+  );
+
+  const loadLogs = useCallback(
+    () => api.get("/logs").then((res) => setLogs(res.data)).catch(handleError),
+    [handleError]
+  );
 
   useEffect(() => {
-    fetchGeofences();
-    startWatch();
-    fetchLogs();
-
-    return () => {
-      if (watchRef.current) navigator.geolocation.clearWatch(watchRef.current);
-      stopMedia();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    loadGeofences();
+    loadLogs();
+  }, [loadGeofences, loadLogs]);
 
   useEffect(() => {
-    // Center map on user or on first geofence
-    if (position) {
-      setMapCenter([position.lat, position.lng]);
-      setMapZoom(13);
-    } else if (geofences.length > 0 && geofences[0].center) {
-      setMapCenter([geofences[0].center.lat, geofences[0].center.lng]);
-      setMapZoom(13);
-    }
-  }, [position, geofences.length]);
-
-  async function fetchGeofences() {
-    try {
-      const res = await axios.get(`${API_BASE}/geofences`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      // normalize geofence shape to have center & radius
-      const gfs = res.data.map(g => {
-        const center = g.center ?? (g.coordinates && g.coordinates[0]) ?? { lat: 0, lng: 0 };
-        return {
-          ...g,
-          center,
-          radiusMeters: g.radiusMeters ?? g.radius ?? 100
-        };
-      });
-      console.log("Loaded geofences", gfs); // debug
-      setGeofences(gfs);
-    } catch (err) {
-      console.error("fetchGeofences", err);
-    }
-  }
-
-  async function fetchLogs() {
-    try {
-      const res = await axios.get(`${API_BASE}/logs`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setLogs(res.data);
-    } catch (err) {
-      console.error("fetchLogs", err);
-    }
-  }
-
-  function startWatch() {
-    if (!("geolocation" in navigator)) {
-      console.warn("Geolocation not available");
-      return;
-    }
-    watchRef.current = navigator.geolocation.watchPosition(
-      pos => {
-        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setPosition(p);
-        checkGeofences(p);
-      },
-      err => console.warn("watchPosition error", err),
+    if (!navigator.geolocation) return;
+    const watch = navigator.geolocation.watchPosition(
+      ({ coords }) => setPosition({ lat: coords.latitude, lng: coords.longitude }),
+      (err) => console.warn("Location unavailable:", err.message),
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 5000 }
     );
-  }
+    return () => navigator.geolocation.clearWatch(watch);
+  }, []);
 
-  async function checkGeofences(p) {
-    for (const gf of geofences) {
-      const d = haversineDistance(p.lat, p.lng, gf.center.lat, gf.center.lng);
-      const inside = d <= gf.radiusMeters;
-      const key = `gf_${gf._id}_inside`;
+  // Runs when the user moves and when the geofences change. The last known
+  // state is kept in localStorage, so a page reload does not log a second entry.
+  useEffect(() => {
+    if (!position) return;
+    for (const fence of geofences) {
+      const key = `inside_${fence._id}`;
+      const inside = distance(position, fence.center) <= fence.radiusMeters;
       const wasInside = localStorage.getItem(key) === "true";
-      if (inside && !wasInside) {
-        localStorage.setItem(key, "true");
-        await postLog(gf._id, "enter");
-        if (gf.restricted) {
-          stopMedia();
-          alert(`Entered restricted area: ${gf.name}`);
-        } else {
-          alert(`Entered: ${gf.name}`);
-        }
-      } else if (!inside && wasInside) {
-        localStorage.setItem(key, "false");
-        await postLog(gf._id, "exit");
-        alert(`Exited: ${gf.name}`);
-      }
+      if (inside === wasInside) continue;
+
+      localStorage.setItem(key, String(inside));
+      if (inside && fence.restricted) stopCamera();
+      api
+        .post("/logs", { geofence: fence._id, event: inside ? "enter" : "exit" })
+        .then(loadLogs)
+        .catch(handleError);
+      alert(`${inside ? "Entered" : "Left"} ${fence.restricted ? "restricted area " : ""}${fence.name}`);
     }
-  }
+  }, [position, geofences, stopCamera, loadLogs, handleError]);
 
-  async function postLog(geofenceId, event) {
-    try {
-      await axios.post(`${API_BASE}/logs`, { geofence: geofenceId, event }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      fetchLogs();
-    } catch (err) {
-      console.error("postLog", err);
-    }
-  }
-
-  function handleMapClick(latlng) {
-    setSelectedPosition(latlng);
-    setShowForm(true);
-  }
-
-  function onGeofenceCreated() {
+  function closeForm() {
     setShowForm(false);
-    setSelectedPosition(null);
-    fetchGeofences();
+    setSelected(null);
   }
 
   async function deleteGeofence(id) {
     try {
-      await axios.delete(`${API_BASE}/geofences/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      fetchGeofences();
+      await api.delete(`/geofences/${id}`);
+      localStorage.removeItem(`inside_${id}`);
+      loadGeofences();
+      loadLogs();
     } catch (err) {
-      console.error("deleteGeofence", err);
-    }
-  }
-
-  async function startMediaPreview() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-      mediaRef.current = stream;
-      const video = document.createElement("video");
-      video.autoplay = true;
-      video.muted = true;
-      video.style.position = "fixed";
-      video.style.right = "20px";
-      video.style.bottom = "20px";
-      video.style.width = "200px";
-      video.style.zIndex = "9999";
-      video.srcObject = stream;
-      document.body.appendChild(video);
-      stream.getVideoTracks()[0].onended = () => {
-        try { document.body.removeChild(video); } catch (e) {}
-        mediaRef.current = null;
-      };
-    } catch (err) {
-      console.error("startMediaPreview", err);
-      alert("Cannot access camera/mic. Check permissions.");
-    }
-  }
-
-  function stopMedia() {
-    if (mediaRef.current) {
-      mediaRef.current.getTracks().forEach(t => t.stop());
-      mediaRef.current = null;
+      handleError(err);
     }
   }
 
   return (
-    <div className="flex-1 flex h-screen">
-      <div className="flex-1 relative">
-        <MapContainer
-          center={mapCenter}
-          zoom={mapZoom}
-          className="w-full h-screen"
-          style={{ minHeight: "500px", minWidth: "500px" }}
-        >
-          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-          <ClickHandler onMapClick={handleMapClick} />
-          {position && (
-            <Marker position={[position.lat, position.lng]}>
-              <Popup>Your location</Popup>
-            </Marker>
-          )}
-          {geofences.length > 0 && geofences.map((gf) =>
-            gf.center && typeof gf.center.lat === "number" && typeof gf.center.lng === "number" ? (
-              <Circle
-                key={gf._id}
-                center={[gf.center.lat, gf.center.lng]}
-                radius={gf.radiusMeters}
-                pathOptions={{ color: gf.restricted ? "crimson" : "dodgerblue" }}
+    <div className="flex h-screen">
+      <MapContainer center={INDIA} zoom={5} className="flex-1 h-full">
+        <TileLayer
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        />
+        <MapClicks
+          onClick={(latlng) => {
+            setSelected(latlng);
+            setShowForm(true);
+          }}
+        />
+        <CenterOnce target={position ?? geofences[0]?.center} />
+        {position && (
+          <Marker position={position}>
+            <Popup>Your location</Popup>
+          </Marker>
+        )}
+        {geofences.map((fence) => (
+          <Circle
+            key={fence._id}
+            center={fence.center}
+            radius={fence.radiusMeters}
+            pathOptions={{ color: fence.restricted ? "crimson" : "dodgerblue" }}
+          >
+            <Popup>
+              <div className="font-bold">{fence.name}</div>
+              <div>Radius: {fence.radiusMeters} m</div>
+              <div>Restricted: {fence.restricted ? "Yes" : "No"}</div>
+              <button
+                className="mt-2 px-2 py-1 bg-red-600 text-white rounded"
+                onClick={() => deleteGeofence(fence._id)}
               >
-                <Popup>
-                  <div className="space-y-2">
-                    <div className="font-bold">{gf.name}</div>
-                    <div>Radius: {gf.radiusMeters} m</div>
-                    <div>Restricted: {gf.restricted ? "Yes" : "No"}</div>
-                    <div className="flex gap-2 mt-2">
-                      <button className="px-2 py-1 bg-red-600 text-white rounded" onClick={() => deleteGeofence(gf._id)}>Delete</button>
-                    </div>
-                  </div>
-                </Popup>
-              </Circle>
-            ) : null
-          )}
-        </MapContainer>
-      </div>
+                Delete
+              </button>
+            </Popup>
+          </Circle>
+        ))}
+      </MapContainer>
 
-      <aside className="w-96 bg-gray-100 p-4 overflow-y-auto">
-        <div className="mb-4">
+      <aside className="w-80 lg:w-96 bg-gray-100 p-4 overflow-y-auto space-y-4">
+        <header>
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-bold">Geofencify</h2>
-            <button onClick={() => { localStorage.removeItem("token"); window.location.reload(); }} className="text-sm text-blue-600">Logout</button>
+            <h1 className="text-lg font-bold">Geofencify</h1>
+            <button onClick={onLogout} className="text-sm text-blue-600">
+              Log out
+            </button>
           </div>
-          <p className="text-sm text-gray-600">User: {user?.email || user?.username}</p>
-        </div>
+          <p className="text-sm text-gray-600">{user.email}</p>
+        </header>
 
-        <div className="mb-4">
-          <button onClick={startMediaPreview} className="w-full bg-green-600 text-white py-2 rounded">Start Camera/Microphone</button>
-          <button onClick={stopMedia} className="w-full mt-2 bg-gray-300 py-2 rounded">Stop Media</button>
-        </div>
+        <section>
+          <button
+            onClick={cameraOn ? stopCamera : startCamera}
+            className={`w-full py-2 rounded ${cameraOn ? "bg-gray-300" : "bg-green-600 text-white"}`}
+          >
+            {cameraOn ? "Stop camera and microphone" : "Start camera and microphone"}
+          </button>
+          {cameraOn && <video ref={videoRef} autoPlay muted playsInline className="mt-2 w-full rounded" />}
+        </section>
 
-        <div className="mb-4 bg-white p-3 rounded shadow">
-          <h3 className="font-bold mb-2">Create Geofence</h3>
-          <p className="text-sm text-gray-600 mb-2">Click on the map to pick center, then press Create.</p>
-          {selectedPosition ? (
-            <div className="text-sm text-gray-700 mb-2">
-              Selected: {selectedPosition.lat.toFixed(5)}, {selectedPosition.lng.toFixed(5)}
-            </div>
-          ) : <div className="text-sm text-gray-500 mb-2">No location selected</div>}
-          <button disabled={!selectedPosition} onClick={() => setShowForm(true)} className="w-full bg-blue-600 text-white py-2 rounded disabled:opacity-60">Create Geofence</button>
-        </div>
+        <section className="bg-white p-3 rounded shadow">
+          <h2 className="font-bold mb-2">Your geofences</h2>
+          <p className="text-sm text-gray-600 mb-2">Click the map to add one.</p>
+          <ul className="space-y-2">
+            {geofences.map((fence) => (
+              <li key={fence._id} className="text-sm border-b pb-2">
+                <div className="font-medium">{fence.name}</div>
+                <div className="text-xs text-gray-600">
+                  {fence.center.lat.toFixed(4)}, {fence.center.lng.toFixed(4)}, {fence.radiusMeters} m
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-        <div className="mb-4 bg-white p-3 rounded shadow">
-          <h3 className="font-bold mb-2">Your Geofences</h3>
-          {geofences.length === 0 ? <p className="text-sm text-gray-600">No geofences yet</p> : (
-            <ul className="space-y-2">
-              {geofences.map(g => (
-                <li key={g._id} className="text-sm border-b pb-2">
-                  <div className="font-medium">{g.name}</div>
-                  <div className="text-xs text-gray-600">{g.center.lat.toFixed(4)}, {g.center.lng.toFixed(4)} — {g.radiusMeters} m</div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="bg-white p-3 rounded shadow">
-          <h3 className="font-bold mb-2">Activity Logs</h3>
-          {logs.length === 0 ? <p className="text-sm text-gray-600">No logs yet</p> : (
-            <ul className="space-y-2 max-h-60 overflow-y-auto">
-              {logs.map(l => (
-                <li key={l._id} className="text-sm border-b pb-1">
-                  <div className="font-medium">{l.event}</div>
-                  <div className="text-xs text-gray-600">{new Date(l.timestamp).toLocaleString()}</div>
-                  <div className="text-xs">{l.geofence?.name ?? "—"}</div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <section className="bg-white p-3 rounded shadow">
+          <h2 className="font-bold mb-2">Activity</h2>
+          {logs.length === 0 && <p className="text-sm text-gray-600">Nothing logged yet</p>}
+          <ul className="space-y-2 max-h-60 overflow-y-auto">
+            {logs.map((log) => (
+              <li key={log._id} className="text-sm border-b pb-1">
+                <div className="font-medium">
+                  {log.event === "enter" ? "Entered" : "Left"} {log.geofence?.name ?? "a deleted geofence"}
+                </div>
+                <div className="text-xs text-gray-600">{new Date(log.timestamp).toLocaleString()}</div>
+              </li>
+            ))}
+          </ul>
+        </section>
       </aside>
 
-      {showForm && selectedPosition && (
+      {showForm && (
         <GeofenceForm
-          position={selectedPosition}
-          token={token}
-          onCancel={() => { setShowForm(false); setSelectedPosition(null); }}
-          onCreated={onGeofenceCreated}
+          position={selected}
+          onCancel={closeForm}
+          onCreated={() => {
+            closeForm();
+            loadGeofences();
+          }}
         />
       )}
     </div>

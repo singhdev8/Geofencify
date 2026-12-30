@@ -1,9 +1,7 @@
-import React, { useState } from "react";
-import axios from "axios";
+import { useState } from "react";
+import api from "../api.js";
 
-const API_BASE = "http://localhost:5000/api";
-
-export default function GeofenceForm({ position, token, onCancel, onCreated }) {
+export default function GeofenceForm({ position, onCancel, onCreated }) {
   const [name, setName] = useState("");
   const [radius, setRadius] = useState(100);
   const [restricted, setRestricted] = useState(false);
@@ -13,22 +11,17 @@ export default function GeofenceForm({ position, token, onCancel, onCreated }) {
   async function submit(e) {
     e.preventDefault();
     setErr("");
-    if (!position) return setErr("No position selected");
-
     setLoading(true);
     try {
-      const payload = {
-        name: name || `Geofence ${new Date().toISOString()}`,
+      await api.post("/geofences", {
+        name: name.trim() || "Untitled geofence",
         center: { lat: position.lat, lng: position.lng },
-        radiusMeters: Number(radius),
-        restricted: !!restricted,
-      };
-      const headers = { Authorization: `Bearer ${token}` };
-      await axios.post(`${API_BASE}/geofences`, payload, { headers });
-      if (onCreated) onCreated();
+        radiusMeters: Math.min(20000, Math.max(10, Number(radius))),
+        restricted,
+      });
+      onCreated();
     } catch (error) {
-      setErr(error.response?.data?.message || "Error creating geofence");
-    } finally {
+      setErr(error.response?.data?.message || "Could not create the geofence");
       setLoading(false);
     }
   }
@@ -44,7 +37,7 @@ export default function GeofenceForm({ position, token, onCancel, onCreated }) {
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., Office – 1st floor"
+              placeholder="Office"
               className="w-full border px-3 py-2 rounded"
               disabled={loading}
             />
@@ -53,7 +46,8 @@ export default function GeofenceForm({ position, token, onCancel, onCreated }) {
             <label className="block text-sm font-medium mb-1">Radius (meters)</label>
             <input
               value={radius}
-              onChange={(e) => setRadius(Math.max(10, Number(e.target.value) || 10))}
+              onChange={(e) => setRadius(e.target.value)}
+              required
               type="number"
               min={10}
               max={20000}
@@ -71,7 +65,7 @@ export default function GeofenceForm({ position, token, onCancel, onCreated }) {
               disabled={loading}
             />
             <label htmlFor="restricted" className="text-sm">
-              Restricted (stop media on entry)
+              Restricted (turn off camera and microphone on entry)
             </label>
           </div>
           <div className="text-sm text-gray-600">

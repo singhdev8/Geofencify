@@ -1,12 +1,9 @@
-// frontend/src/components/Login.jsx
-import React, { useState } from "react";
-import axios from "axios";
-
-const API_BASE = "http://localhost:5000/api";
+import { useState } from "react";
+import api from "../api.js";
 
 export default function Login({ onLogin }) {
   const [isLogin, setIsLogin] = useState(true);
-  const [username, setUsername] = useState(""); // used for signup
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
@@ -17,17 +14,12 @@ export default function Login({ onLogin }) {
     setErr("");
     setLoading(true);
     try {
-      const endpoint = isLogin ? "/auth/login" : "/auth/signup";
-      const payload = isLogin ? { email, password } : { username, email, password };
-      const res = await axios.post(`${API_BASE}${endpoint}`, payload);
-      // Expected response: { token, user }
-      const { token, user } = res.data;
-      localStorage.setItem("token", token);
-      localStorage.setItem("user", JSON.stringify(user));
-      onLogin(user, token);
+      const res = isLogin
+        ? await api.post("/auth/login", { email, password })
+        : await api.post("/auth/signup", { username, email, password });
+      onLogin(res.data);
     } catch (error) {
-      setErr(error.response?.data?.message || "Network or server error");
-    } finally {
+      setErr(error.response?.data?.message || "Could not reach the server");
       setLoading(false);
     }
   }
@@ -82,7 +74,7 @@ export default function Login({ onLogin }) {
             disabled={loading}
             className="w-full bg-blue-600 text-white py-2 rounded disabled:opacity-60"
           >
-            {loading ? "Processing..." : isLogin ? "Login" : "Create account"}
+            {loading ? "Please wait..." : isLogin ? "Login" : "Create account"}
           </button>
         </form>
 

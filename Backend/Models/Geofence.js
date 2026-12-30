@@ -1,15 +1,17 @@
 import mongoose from "mongoose";
 
-const geofenceSchema = new mongoose.Schema({
-  name: { type: String, required: true },
-  center: {
-    lat: { type: Number, required: true },
-    lng: { type: Number, required: true },
+const geofenceSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    center: {
+      lat: { type: Number, required: true, min: -90, max: 90 },
+      lng: { type: Number, required: true, min: -180, max: 180 },
+    },
+    radiusMeters: { type: Number, required: true, min: 1 },
+    restricted: { type: Boolean, default: false },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   },
-  radiusMeters: { type: Number, required: true }, // if you want radius
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-}, { timestamps: true });
+  { timestamps: true }
+);
 
-
-const Geofence = mongoose.model("Geofence", geofenceSchema);
-export default Geofence;
+export default mongoose.model("Geofence", geofenceSchema);

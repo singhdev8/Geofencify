@@ -2,28 +2,13 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Ensure full height layout for Leaflet map and side panel */
 html,
 body,
 #root {
   height: 100%;
-  margin: 0;
-  padding: 0;
 }
 
-/* Ensure app root fills space with row flex layout */
-#root {
-  display: flex;
-  flex-direction: row;
-  height: 100%;
-}
-
-/* Fix Leaflet map tile layout */
+/* Keeps the map below the "Create geofence" dialog. */
 .leaflet-container {
-  width: 100%;
-  height: 100vh;
-  position: relative;
   z-index: 0;
-  min-width: 300px;
-  min-height: 400px;
 }

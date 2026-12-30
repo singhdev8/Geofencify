@@ -1,30 +1,29 @@
-// frontend/src/App.jsx
-import React, { useEffect, useState } from "react";
-import Login from "./components/Login";
-import MapView from "./components/MapView";
+import { useState } from "react";
+import Login from "./components/Login.jsx";
+import MapView from "./components/MapView.jsx";
+
+function savedUser() {
+  try {
+    return localStorage.getItem("token") && JSON.parse(localStorage.getItem("user"));
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
-  const [user, setUser] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("user")); } catch { return null; }
-  });
-  const [token, setToken] = useState(() => localStorage.getItem("token"));
+  const [user, setUser] = useState(savedUser);
 
-  useEffect(() => {
-    // Basic sanity: if token removed, log out
-    if (!token) {
-      setUser(null);
-      localStorage.removeItem("user");
-    }
-  }, [token]);
-
-  function handleLogin(userData, authToken) {
-    setUser(userData);
-    setToken(authToken);
+  function login({ token, user }) {
+    localStorage.setItem("token", token);
+    localStorage.setItem("user", JSON.stringify(user));
+    setUser(user);
   }
 
-  if (!user || !token) {
-    return <Login onLogin={handleLogin} />;
+  function logout() {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    setUser(null);
   }
 
-  return <MapView user={user} token={token} />;
+  return user ? <MapView user={user} onLogout={logout} /> : <Login onLogin={login} />;
 }
