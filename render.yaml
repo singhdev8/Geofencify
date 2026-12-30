@@ -3,6 +3,7 @@ services:
     name: geofencify
     runtime: node
     plan: free
+    region: singapore
     buildCommand: npm ci --prefix Backend && npm ci --include=dev --prefix Frontend && npm run build --prefix Frontend
     startCommand: npm start --prefix Backend
     healthCheckPath: /api/ping
