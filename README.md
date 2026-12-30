@@ -21,7 +21,8 @@ The demo is a simulation, in `Frontend/demo`. A phone walks through a made-up ci
 
 - drag the phone, or click a street to walk there
 - add zones, move them, and change their size and rules
-- call the phone, or open its camera, and see what each zone does
+- call the phone and see which zones keep it silent
+- allow your real camera, which switches off in restricted zones and comes back on when the phone leaves
 
 It runs entirely in the browser, with no server or database, and uses the same distance calculation as the app.
 

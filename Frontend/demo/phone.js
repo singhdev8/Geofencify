@@ -10,14 +10,15 @@ export class Phone {
     this.onLog = onLog;
     this.soundOn = soundOn;
     this.limits = { silent: null, camera: null, mic: null };
-    this.screen = "home";
+    this.screen = "camera";
+    this.wanted = true; // the camera should be on whenever the zones allow it
     this.photos = 0;
 
     $("open-camera").addEventListener("click", () => this.openCamera());
-    $("close-camera").addEventListener("click", () => this.show("home"));
+    $("close-camera").addEventListener("click", () => this.closeCamera());
     $("shutter").addEventListener("click", () => this.takePhoto());
     $("decline").addEventListener("click", () => this.endCall());
-    $("real-camera").addEventListener("click", () => this.useRealCamera());
+    $("real-camera").addEventListener("click", () => this.startCamera(true));
     this.render();
   }
 
@@ -26,8 +27,12 @@ export class Phone {
     const before = this.limits;
     this.limits = limits;
     if (limits.camera && !before.camera) {
-      this.stopRealCamera();
-      if (this.screen === "camera") this.onLog(`Camera closed by ${limits.camera}`, "block");
+      this.stopCamera();
+      if (this.wanted) this.onLog(`Camera closed by ${limits.camera}`, "block");
+    }
+    if (!limits.camera && before.camera && this.wanted) {
+      this.onLog("Camera back on");
+      this.startCamera();
     }
     if (limits.silent && !before.silent && this.screen === "call") {
       ringtone.stop();
@@ -38,7 +43,6 @@ export class Phone {
   }
 
   show(screen) {
-    if (this.screen === "camera" && screen !== "camera") this.stopRealCamera();
     this.screen = screen;
     this.render();
   }
@@ -61,7 +65,8 @@ export class Phone {
     $("camera-screen").inert = this.screen !== "camera";
     $("call-screen").inert = this.screen !== "call";
     $("shutter").disabled = Boolean(camera);
-    $("real-camera").hidden = Boolean(camera) || Boolean(this.stream);
+    $("real-camera").hidden = Boolean(camera || this.stream || this.starting);
+    $("camera-help").hidden = Boolean(camera);
   }
 
   notify(title, body, blocked) {
@@ -74,12 +79,24 @@ export class Phone {
     card.append(heading, text);
     $("notifications").prepend(card);
     while ($("notifications").children.length > 2) $("notifications").lastChild.remove();
+
+    // The list is on the home screen. Over the camera, the newest one shows for a moment.
+    const banner = card.cloneNode(true);
+    $("banner").replaceChildren(banner);
   }
 
   openCamera() {
     if (this.screen === "call") return;
+    this.wanted = true;
     this.show("camera");
     this.onLog(this.limits.camera ? `Camera refused by ${this.limits.camera}` : "Camera opened", this.limits.camera && "block");
+    this.startCamera();
+  }
+
+  closeCamera() {
+    this.wanted = false;
+    this.stopCamera();
+    this.show("home");
   }
 
   takePhoto() {
@@ -91,30 +108,49 @@ export class Phone {
     this.onLog("Photo taken");
   }
 
-  async useRealCamera() {
-    $("camera-help").textContent = "";
+  /**
+   * Turn on the visitor's real camera. If they say no, the drawn city is shown
+   * instead, and they aren't asked again unless they press the button.
+   */
+  async startCamera(askAgain = false) {
+    if (askAgain) this.refused = false;
+    if (this.stream || this.starting || this.refused || this.limits.camera) return;
+    this.starting = true;
+    $("camera-help").textContent = "Allow the camera to see yourself here. The video never leaves your browser.";
+    this.render();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
       // The phone may have entered a zone while the browser was asking.
-      if (this.screen !== "camera" || this.limits.camera) {
+      if (!this.wanted || this.limits.camera) {
         stream.getTracks().forEach((track) => track.stop());
-        return;
+      } else {
+        this.stream = stream;
+        stream.getVideoTracks()[0].addEventListener("ended", () => this.stopCamera());
+        $("video").srcObject = stream;
+        $("video").hidden = false;
       }
-      this.stream = stream;
-      $("video").srcObject = stream;
-      $("video").hidden = false;
-      this.render();
+      $("camera-help").textContent = "";
     } catch {
-      $("camera-help").textContent = "Your camera didn't open. Allow it in the browser's site settings.";
+      this.refused = true;
+      $("camera-help").textContent = "Your camera is off, so this shows the city. Allow it in the browser's site settings to use it.";
     }
+    this.starting = false;
+    this.render();
   }
 
-  stopRealCamera() {
+  stopCamera() {
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
     $("video").srcObject = null;
     $("video").hidden = true;
-    $("camera-help").textContent = "";
+    this.render();
+  }
+
+  reset() {
+    this.endCall();
+    this.wanted = true;
+    this.show("camera");
+    this.startCamera();
   }
 
   /** `audible` is false for the calls the demo makes by itself. */
@@ -132,6 +168,6 @@ export class Phone {
   endCall() {
     clearTimeout(this.callTimer);
     ringtone.stop();
-    if (this.screen === "call") this.show("home");
+    if (this.screen === "call") this.show(this.wanted ? "camera" : "home");
   }
 }

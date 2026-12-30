@@ -27,7 +27,8 @@ let selected = null;
 let adding = false;
 let auto = !calm;
 let stop = 0; // the zone the automatic walk goes to next
-let rest = 0.5;
+let rest = 0.8;
+let ready = false; // the walk waits for the answer to the camera question
 let handsOff = true; // the demo only uses the phone until the visitor does
 let time = 0;
 
@@ -56,14 +57,9 @@ function applyZones() {
   $("place").textContent = here ? here.name : "On the street";
 }
 
-// Shows what the rules do while nobody is touching the page.
+// Shows what a silent zone does while nobody is touching the page.
 function actInZone(zone, entered) {
   if (entered && zone.silent && !zone.camera) setTimeout(() => handsOff && phone.ring(false), 600);
-  if (!entered) {
-    const next = zones[stop % zones.length];
-    if (next?.camera) setTimeout(() => handsOff && phone.openCamera(), 700);
-  }
-  if (entered && zone.camera) setTimeout(() => handsOff && phone.screen === "camera" && phone.show("home"), 2600);
 }
 
 function zonesChanged() {
@@ -181,7 +177,7 @@ function moveAlongRoute(dt) {
 }
 
 function planWalk(dt) {
-  if (!auto || route.length || !zones.length) return;
+  if (!ready || !auto || route.length || !zones.length) return;
   rest -= dt;
   if (rest > 0) return;
   route = findRoute(walker, snapToStreet(zones[stop % zones.length]));
@@ -306,9 +302,8 @@ $("reset").addEventListener("click", () => {
   $("editor").hidden = true;
   $("log").replaceChildren();
   setAdding(false);
-  phone.endCall();
-  phone.show("home");
   zonesChanged();
+  phone.reset();
   setAuto(!calm);
 });
 $("call").addEventListener("click", () => phone.ring(true));
@@ -384,3 +379,6 @@ setAdding(false);
 setAuto(auto);
 zonesChanged();
 requestAnimationFrame(frame);
+
+const patience = new Promise((resolve) => setTimeout(resolve, 10000));
+Promise.race([phone.startCamera(), patience]).then(() => (ready = true));

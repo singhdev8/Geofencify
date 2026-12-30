@@ -57,7 +57,7 @@
     </section>
 
     <aside>
-      <div id="phone" role="group" aria-label="Simulated phone">
+      <div id="phone" data-screen="camera" role="group" aria-label="Simulated phone">
         <div class="screen">
           <div class="status">
             <span id="clock"></span>
@@ -92,6 +92,8 @@
             </div>
           </div>
 
+          <ul id="banner" aria-hidden="true"></ul>
+
           <div id="call-screen">
             <div class="caller" aria-hidden="true"><svg><use href="#i-bell"/></svg></div>
             <strong>Incoming call</strong>
@@ -105,6 +107,8 @@
         <button id="call" type="button">Call this phone</button>
         <label class="check"><input id="sound" type="checkbox" checked> Ring sound</label>
       </div>
+
+      <p class="privacy">Your camera is only shown on this page. Nothing is recorded or sent.</p>
 
       <section class="activity">
         <h2>Activity</h2>
