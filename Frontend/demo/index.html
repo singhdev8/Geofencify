@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Geofencify demo</title>
+  <meta name="description" content="Walk a phone through a city and watch it go silent and block its camera when it enters a zone.">
+  <meta name="theme-color" content="#07222e">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <svg hidden>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  </svg>
+
+  <header>
+    <h1>Geofencify</h1>
+    <p>Draw zones on a map. The phone follows their rules when it walks in.</p>
+    <a href="/">Open the full app</a>
+  </header>
+
+  <main>
+    <section id="stage" aria-label="City map">
+      <canvas id="map" tabindex="0" role="application" aria-label="Map of a made-up city. Use the arrow keys to move the phone."></canvas>
+      <div id="labels"></div>
+      <dl class="readings">
+        <div><dt>Position</dt><dd id="position"></dd></div>
+        <div><dt>Closest edge</dt><dd id="edge"></dd></div>
+      </dl>
+
+      <form id="editor" hidden onsubmit="return false">
+        <label for="zone-name">Zone name</label>
+        <input id="zone-name" type="text" maxlength="24" autocomplete="off">
+        <label for="zone-radius">Radius <output id="zone-radius-value" for="zone-radius"></output></label>
+        <input id="zone-radius" type="range" min="25" max="160" step="1">
+        <label class="check"><input id="zone-silent" type="checkbox"> Silence the ringer</label>
+        <label class="check"><input id="zone-camera" type="checkbox"> Block the camera</label>
+        <label class="check"><input id="zone-mic" type="checkbox"> Block the microphone</label>
+        <div class="buttons">
+          <button id="close-editor" type="button">Done</button>
+          <button id="delete" type="button">Delete zone</button>
+        </div>
+      </form>
+
+      <div class="controls">
+        <div class="buttons">
+          <button id="add" type="button" class="main">Add a zone</button>
+          <button id="walk" type="button">Pause the walk</button>
+          <button id="reset" type="button">Start over</button>
+        </div>
+        <p id="hint"></p>
+      </div>
+    </section>
+
+    <aside>
+      <div id="phone" role="group" aria-label="Simulated phone">
+        <div class="screen">
+          <div class="status">
+            <span id="clock"></span>
+            <span class="icons" aria-hidden="true">
+              <svg class="bell"><use href="#i-bell"/></svg><svg class="cam"><use href="#i-camera"/></svg><svg class="mic"><use href="#i-mic"/></svg>
+            </span>
+          </div>
+
+          <div id="home-screen">
+            <p id="place">On the street</p>
+            <ul class="tiles">
+              <li class="bell"><svg aria-hidden="true"><use href="#i-bell"/></svg><span>Ringer</span><strong id="ringer-state">On</strong></li>
+              <li class="cam"><svg aria-hidden="true"><use href="#i-camera"/></svg><span>Camera</span><strong id="camera-state">Allowed</strong></li>
+              <li class="mic"><svg aria-hidden="true"><use href="#i-mic"/></svg><span>Microphone</span><strong id="mic-state">Allowed</strong></li>
+            </ul>
+            <ul id="notifications" aria-live="polite"></ul>
+            <button id="open-camera" type="button"><svg aria-hidden="true"><use href="#i-camera"/></svg>Open the camera</button>
+          </div>
+
+          <div id="camera-screen">
+            <canvas id="viewfinder" aria-hidden="true"></canvas>
+            <video id="video" autoplay muted playsinline hidden></video>
+            <div class="blades" aria-hidden="true"><i></i><i></i></div>
+            <div class="camera-blocked"><svg aria-hidden="true"><use href="#i-camera"/></svg><strong>Camera blocked</strong><p id="blocked-by"></p></div>
+            <div id="flash" aria-hidden="true"></div>
+            <p id="camera-help" role="status"></p>
+            <button id="real-camera" type="button">Use my real camera</button>
+            <div class="camera-bar">
+              <button id="close-camera" type="button">Close</button>
+              <button id="shutter" type="button" aria-label="Take a photo"></button>
+              <span id="photo-count">0 photos</span>
+            </div>
+          </div>
+
+          <div id="call-screen">
+            <div class="caller" aria-hidden="true"><svg><use href="#i-bell"/></svg></div>
+            <strong>Incoming call</strong>
+            <p id="call-state"></p>
+            <button id="decline" type="button">Decline</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="buttons call-row">
+        <button id="call" type="button">Call this phone</button>
+        <label class="check"><input id="sound" type="checkbox" checked> Ring sound</label>
+      </div>
+
+      <section class="activity">
+        <h2>Activity</h2>
+        <ol id="log"></ol>
+      </section>
+    </aside>
+  </main>
+
+  <section class="how">
+    <h2>What happens at the edge of a zone</h2>
+    <ol>
+      <li><h3>Measure</h3><p>Each time the phone moves, the app works out its distance to the middle of every zone with the haversine formula.</p></li>
+      <li><h3>Compare</h3><p>If the distance is smaller than the radius, the phone is inside. The dashed line on the map shows how far the nearest edge is.</p></li>
+      <li><h3>Act</h3><p>Crossing an edge applies the zone's rules and adds a line to the activity log. If zones overlap, the phone follows the rules of both.</p></li>
+    </ol>
+    <p>The city and the phone here are simulated. The full app uses your real location and a real map. In restricted zones it switches off its own camera and microphone preview. A website can't silence a phone or block other apps, so that part would need an Android or iPhone app.</p>
+    <p><a href="https://github.com/singhdev8/Geofencify">See the code on GitHub</a></p>
+  </section>
+</body>
+</html>

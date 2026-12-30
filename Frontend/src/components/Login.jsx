@@ -87,6 +87,9 @@ export default function Login({ onLogin }) {
             {isLogin ? "Sign up" : "Login"}
           </button>
         </div>
+        <a href="/demo/" className="block text-center mt-3 text-sm text-blue-600 underline">
+          Try the demo without an account
+        </a>
       </div>
     </div>
   );
