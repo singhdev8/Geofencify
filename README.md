@@ -35,6 +35,16 @@ Open http://localhost:5173, create an account and allow location access. Click t
 
 To try it without walking around, open Chrome DevTools, choose **More tools > Sensors** and change the location.
 
+## Putting it online
+
+One server delivers both the web page and the API. `render.yaml` sets this up on [Render](https://render.com):
+
+1. In Render, choose **New > Blueprint** and pick this repository.
+2. Paste your MongoDB connection string when it asks for `MONGODB_URI`. The JWT secret is created for you.
+3. In MongoDB Atlas, allow connections from Render under **Network Access**.
+
+On any other host, build the page with `npm run build` in `Frontend`, then run `npm start` in `Backend` with the variables from `.env.example`.
+
 ## API
 
 All routes except signup and login need an `Authorization: Bearer <token>` header.

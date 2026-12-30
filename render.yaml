@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: geofencify
+    runtime: node
+    plan: free
+    buildCommand: npm ci --prefix Backend && npm ci --include=dev --prefix Frontend && npm run build --prefix Frontend
+    startCommand: npm start --prefix Backend
+    healthCheckPath: /api/ping
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
