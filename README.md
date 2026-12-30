@@ -1,5 +1,9 @@
 # Geofencify
 
+**Try the demo, no account needed: https://geofencify.onrender.com/demo/**
+
+![A phone walking through zones in the demo](docs/demo.gif)
+
 Draw circular zones on a map and get an alert when you enter or leave one. Every entry and exit is saved to an activity log.
 
 A zone can be marked as restricted. If the app's camera and microphone preview is running when you enter a restricted zone, it is switched off.
@@ -10,6 +14,18 @@ The browser watches your location. On each update, the app works out the distanc
 
 - **Frontend:** React, Leaflet, OpenStreetMap, Tailwind CSS, Vite
 - **Backend:** Node.js, Express, MongoDB, JWT login
+
+## The demo
+
+The demo is a simulation, in `Frontend/demo`. A phone walks through a made-up city, and you can:
+
+- drag the phone, or click a street to walk there
+- add zones, move them, and change their size and rules
+- call the phone, or open its camera, and see what each zone does
+
+It runs entirely in the browser, with no server or database, and uses the same distance calculation as the app.
+
+The simulated phone goes further than the app does. In restricted zones the app switches off its own camera and microphone preview. A website can't silence a phone or block other apps.
 
 ## Running it
 
@@ -31,7 +47,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173, create an account and allow location access. Click the map to add a zone.
+The demo is at http://localhost:5173/demo/ and works without the backend. Run its tests with `npm test`.
+
+For the full app, open http://localhost:5173, create an account and allow location access. Click the map to add a zone.
 
 To try it without walking around, open Chrome DevTools, choose **More tools > Sensors** and change the location.
 
